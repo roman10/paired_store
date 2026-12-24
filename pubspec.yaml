@@ -1,0 +1,39 @@
+name: paired_store
+description: "Pair devices by QR code and sync files through one encrypted store over local Wi-Fi (LAN). No server."
+version: 0.1.0-dev.1
+repository: https://github.com/roman10/paired_store
+publish_to: none # Until both apps that use it have proven it.
+topics:
+  - sync
+  - lan
+  - wifi
+  - pairing
+  - local-first
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  basic_utils: ^5.8.2
+  crypto: ^3.0.6
+  synchronized: ^3.3.0
+
+dev_dependencies:
+  fake_async: ^1.3.1
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.roman10.pairedstore
+        pluginClass: PairedStorePlugin
+      ios:
+        pluginClass: PairedStorePlugin
+      macos:
+        pluginClass: PairedStorePlugin
