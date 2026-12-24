@@ -73,6 +73,36 @@ void main() {
     expect(files.files.keys, ['a.txt']);
   });
 
+  test('the app can tell which device is asking', () async {
+    final asked = <(String, FileOperation)>[];
+    final owners = <String, String>{};
+    mac.rule = (peerId, operation, path) {
+      asked.add((peerId, operation));
+      return operation != FileOperation.delete || owners[path] == peerId;
+    };
+    final first = await phone.join(code);
+    final firstId = phone.pairing!.peerId;
+    final second = await phone.join(await mac.invite('mac', files));
+    final secondId = phone.pairing!.peerId;
+    expect(secondId, isNot(firstId));
+    owners['a.txt'] = firstId;
+
+    await expectLater(second.delete('a.txt'), throwsA(isA<LanProtocolError>()));
+    expect(files.files, contains('a.txt'));
+    await first.delete('a.txt');
+    expect(files.files, isEmpty);
+    await second.write('b.txt', Uint8List(1));
+    await second.read('b.txt');
+    await first.list('');
+    expect(asked, [
+      (secondId, FileOperation.delete),
+      (firstId, FileOperation.delete),
+      (secondId, FileOperation.write),
+      (secondId, FileOperation.read),
+      (firstId, FileOperation.list),
+    ]);
+  });
+
   test('keeps its secrets under names that never change', () async {
     await phone.join(code);
     expect(
@@ -233,6 +263,8 @@ final class _Device {
   final relayed = <String>[];
   LanPairing? pairing;
 
+  LanPathRule rule = (_, _, path) => !path.startsWith('private');
+
   late final stores = LanStores(
     secrets: secrets,
     discovery: _Discovery(network),
@@ -251,7 +283,7 @@ final class _Device {
         hostId: id,
         certificateName: 'Example',
         secret: () async => 'what the app shares',
-        allows: (_, path) => !path.startsWith('private'),
+        allows: (peerId, operation, path) => rule(peerId, operation, path),
         newTraffic: () => traffic,
         hostName: () async => 'My Mac',
       ),

@@ -33,7 +33,7 @@ typedef LanInvitationState = ({
 
 /// Serves one [FileStore] to paired devices. The app on this device uses the
 /// same store directly. Only plain relative paths ever reach the store, and
-/// `allows` can narrow them further.
+/// `allows` can narrow them further, for each device on its own.
 ///
 /// Keeps its certificate and its paired devices in [SecretStore] as
 /// `sync.lan.identity.<hostId>` and `sync.lan.peers.<hostId>`.
@@ -419,7 +419,7 @@ class LanHost {
       return HttpStatus.badRequest;
     }
     final path = paths.single;
-    if (!_allowedPath(operation, path)) return HttpStatus.badRequest;
+    if (!_allowedPath(peerId, operation, path)) return HttpStatus.badRequest;
     if (_transfers >= _maxConcurrentTransfers) {
       return HttpStatus.serviceUnavailable;
     }
@@ -616,7 +616,7 @@ class LanHost {
     return value.substring(7);
   }
 
-  bool _allowedPath(LanOperation operation, String path) {
+  bool _allowedPath(String peerId, LanOperation operation, String path) {
     final file = switch (operation) {
       LanOperation.list => FileOperation.list,
       LanOperation.read => FileOperation.read,
@@ -625,7 +625,7 @@ class LanHost {
       _ => throw StateError('Not a file operation'),
     };
     return isStorePath(path, allowRoot: file == FileOperation.list) &&
-        (_allows?.call(file, path) ?? true);
+        (_allows?.call(peerId, file, path) ?? true);
   }
 
   static void _writeJson(HttpResponse response, Object value) {

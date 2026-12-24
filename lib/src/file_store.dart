@@ -28,9 +28,11 @@ abstract interface class FileStoreGone implements Exception {}
 /// What a paired device asks a host to do with a path.
 enum FileOperation { list, read, write, delete }
 
-/// Whether paired devices may do [operation] at [path], which is already a
-/// store path (see [isStorePath]).
-typedef LanPathRule = bool Function(FileOperation operation, String path);
+/// Whether the paired device [peerId] may do [operation] at [path], which is
+/// already a store path (see [isStorePath]). A device that pairs again gets a
+/// new ID.
+typedef LanPathRule =
+    bool Function(String peerId, FileOperation operation, String path);
 
 /// One segment of a store path: plain names only, none of them hidden.
 final storePathSegment = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');

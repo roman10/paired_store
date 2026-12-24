@@ -60,6 +60,8 @@ await stores.rememberPeer(pairing, paired.credential);
 final remote = LanStore(stores.connect(pairing));
 ```
 
+A paired device can read, replace and delete every file in the store. To limit that, give `LanHost` an `allows` rule. It gets the ID of the device that asks, what it wants to do, and the path.
+
 Choose the scheme, service type, name prefix, host IDs and port once. Released apps and saved pairings depend on them.
 
 For another way to the host when Wi-Fi fails, such as Bluetooth, pass a `LanRelay`.
@@ -67,7 +69,7 @@ For another way to the host when Wi-Fi fails, such as Bluetooth, pass a `LanRela
 ### App settings
 
 - **iOS and macOS:** list the service type under `NSBonjourServices` in Info.plist, and explain the access in `NSLocalNetworkUsageDescription`. A sandboxed Mac app needs the network client and server entitlements.
-- **Android:** `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE` and, on versions that have it, `ACCESS_LOCAL_NETWORK`.
+- **Android:** `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE` and, on versions that have it, `ACCESS_LOCAL_NETWORK`. Android 17 asks the person only when the app calls `stores.localNetworkAccess(request: true)`. Call it before pairing or hosting, or both are refused.
 
 ## Licence
 
