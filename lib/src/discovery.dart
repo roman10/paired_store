@@ -43,8 +43,8 @@ class LanDiscovery {
   Future<String?> localAddress() async => (await localAddresses()).firstOrNull;
 
   /// Every local IPv4 address a phone host listens on, the preferred one
-  /// first. Phones list their addresses for [pickLocalAddresses]; macOS picks
-  /// one itself, and listens on every interface anyway.
+  /// first. Phones and Linux list their addresses for [pickLocalAddresses];
+  /// macOS picks one itself. Computers listen on every interface anyway.
   Future<List<String>> localAddresses() async {
     final listed = await _ask<List<Object?>>('localAddresses');
     if (listed == null) {
@@ -97,7 +97,7 @@ class LanDiscovery {
   }
 }
 
-/// One IPv4 address on this device, as Android or iOS reports it.
+/// One IPv4 address on this device, as Android, iOS or Linux reports it.
 class LocalInterfaceAddress {
   const LocalInterfaceAddress({
     required this.address,
@@ -127,7 +127,7 @@ class LocalInterfaceAddress {
   final String address;
   final String interface;
 
-  /// On a Wi-Fi network the system joined.
+  /// On a Wi-Fi network the system joined. On Linux, of any network card.
   final bool wifi;
 
   /// The interface has a broadcast address, as a local network does and
@@ -135,7 +135,8 @@ class LocalInterfaceAddress {
   final bool broadcast;
   final bool pointToPoint;
 
-  /// The system says this interface carries mobile data or a VPN.
+  /// The system says this interface carries mobile data or a VPN. On Linux, it
+  /// is made by software and hasn't got the default route.
   final bool excluded;
 }
 
