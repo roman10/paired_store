@@ -127,6 +127,43 @@ void main() {
     });
   });
 
+  group('on Linux', () {
+    // As linux/local_addresses.cc lists them: the default route first.
+    const wifiCard = LocalInterfaceAddress(
+      address: '192.168.1.30',
+      interface: 'wlp3s0',
+      wifi: true,
+      broadcast: true,
+    );
+    const docker = LocalInterfaceAddress(
+      address: '172.17.0.1',
+      interface: 'docker0',
+      broadcast: true,
+      excluded: true,
+    );
+
+    test('takes a network card over a VPN with the default route', () {
+      const vpnFirst = LocalInterfaceAddress(
+        address: '10.8.0.2',
+        interface: 'tun0',
+        pointToPoint: true,
+      );
+      expect(pickLocalAddresses([vpnFirst, docker, wifiCard]), [
+        '192.168.1.30',
+      ]);
+    });
+
+    test('takes a bridge with the default route, and no other', () {
+      const bridge = LocalInterfaceAddress(
+        address: '192.168.1.40',
+        interface: 'br0',
+        broadcast: true,
+      );
+      expect(pickLocalAddresses([bridge, docker]), ['192.168.1.40']);
+      expect(pickLocalAddresses([docker]), isEmpty);
+    });
+  });
+
   group('pickLocalAddresses', () {
     test('lists Wi-Fi and then the hotspot, whichever is listed first', () {
       expect(pickLocalAddresses([_androidHotspot, _mobileData, _wifi]), [

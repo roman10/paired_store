@@ -14,7 +14,7 @@ Pair devices by QR code and share an encrypted connection to one file store over
 
 It moves files and nothing else. The app decides when to sync, encrypts what is in the files, and merges changes. The host and anyone with access to it can read the files as the app wrote them.
 
-Works on Android, iOS and macOS. Windows and Linux can connect by address, without discovery.
+Works on Android, iOS, macOS and Linux. Linux can only host. Windows can connect by address, without discovery.
 
 ## Use
 
@@ -70,6 +70,7 @@ For another way to the host when Wi-Fi fails, such as Bluetooth, pass a `LanRela
 
 - **iOS and macOS:** list the service type under `NSBonjourServices` in Info.plist, and explain the access in `NSLocalNetworkUsageDescription`. A sandboxed Mac app needs the network client and server entitlements.
 - **Android:** `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE` and, on versions that have it, `ACCESS_LOCAL_NETWORK`. Android 17 asks the person only when the app calls `stores.localNetworkAccess(request: true)`. Call it before pairing or hosting, or both are refused.
+- **Linux:** devices find the host through Avahi. Without it, they only connect to the addresses they know. A firewall has to let `preferredPort` through.
 
 ## Licence
 

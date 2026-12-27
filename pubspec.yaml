@@ -35,5 +35,7 @@ flutter:
         pluginClass: PairedStorePlugin
       ios:
         pluginClass: PairedStorePlugin
+      linux:
+        pluginClass: PairedStorePlugin
       macos:
         pluginClass: PairedStorePlugin
