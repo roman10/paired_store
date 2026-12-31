@@ -128,6 +128,7 @@ final class LanConnection {
     required this.credential,
     required this.route,
     this.rememberWifi,
+    this.learnAddresses,
   });
 
   final String fingerprint;
@@ -138,6 +139,9 @@ final class LanConnection {
 
   /// Saves a Wi-Fi address at which a sync finished.
   final Future<void> Function(Uri)? rememberWifi;
+
+  /// Saves where the host says it has been lately.
+  final Future<void> Function(List<Uri>)? learnAddresses;
 }
 
 /// A host's files, authenticated against the host fingerprint from pairing on
@@ -153,6 +157,7 @@ class LanStore implements FileStore {
       _readCredential = connection.credential,
       _route = connection.route,
       _rememberWifi = connection.rememberWifi,
+      _learnAddresses = connection.learnAddresses,
       _traffic = traffic,
       _wifi = LanWifiSession(connection.fingerprint);
 
@@ -160,6 +165,7 @@ class LanStore implements FileStore {
   final Future<String?> Function() _readCredential;
   final LanRoute _route;
   final Future<void> Function(Uri)? _rememberWifi;
+  final Future<void> Function(List<Uri>)? _learnAddresses;
   final LanWifiSession _wifi;
 
   /// Kept for this storage's life, which is one sync: a device that pairs
@@ -218,7 +224,8 @@ class LanStore implements FileStore {
     _traffic?.heard(relayed: false);
   }
 
-  /// Tells the host that this device, by this name, has finished a sync.
+  /// Tells the host that this device, by this name, has finished a sync, and
+  /// asks where the host has been lately.
   Future<void> reportCompletion(String deviceName) async {
     await _withHost(
       LanOperation.completion,
@@ -226,6 +233,26 @@ class LanStore implements FileStore {
       body: utf8.encode(jsonEncode({'name': deviceName})),
       rememberWifi: true,
     );
+    final learn = _learnAddresses;
+    if (learn == null) return;
+    try {
+      final data = await _withHost(
+        LanOperation.addresses,
+        null,
+        responseLimit: lanPairingBodyLimit,
+      );
+      if (data == null) return;
+      if (decodeLanJson(data) case {'endpoints': final List<Object?> listed}) {
+        await learn([
+          for (final value in listed.whereType<String>())
+            if (Uri.tryParse(value) case final endpoint?
+                when isLanEndpoint(endpoint))
+              endpoint,
+        ]);
+      }
+    } on Exception {
+      // The sync itself is done. The next one asks again.
+    }
   }
 
   Future<Uint8List?> _withHost(
@@ -586,6 +613,7 @@ Future<Uint8List?> _exchange(
   if (response.statusCode == HttpStatus.notFound &&
       (operation == LanOperation.read ||
           operation == LanOperation.completion ||
+          operation == LanOperation.addresses ||
           operation == LanOperation.wifiEndpoint)) {
     await response.drain<void>();
     return null;

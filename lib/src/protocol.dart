@@ -9,6 +9,9 @@ enum LanOperation {
   pair('POST', '/v1/pair', HttpStatus.ok),
   wifiEndpoint('GET', '/v1/peer/wifi-endpoint', HttpStatus.ok),
   completion('POST', '/v1/peer/completion', HttpStatus.noContent),
+
+  /// Hosts from before this existed answer that there is no such thing.
+  addresses('GET', '/v1/peer/addresses', HttpStatus.ok),
   revoke('DELETE', '/v1/peer', HttpStatus.noContent),
   list('GET', '/v1/list', HttpStatus.ok),
   read('GET', '/v1/file', HttpStatus.ok),
@@ -35,6 +38,9 @@ enum LanOperation {
 const lanRequestTimeout = Duration(seconds: 30);
 const lanConnectTimeout = Duration(seconds: 4);
 const lanPairingBodyLimit = 4096;
+
+/// How many of its addresses a host keeps and tells.
+const lanMaxHostAddresses = 6;
 const lanListingBodyLimit = 8 * 1024 * 1024;
 // The FileStore interface returns one complete object in memory.
 const lanFileBodyLimit = 128 * 1024 * 1024;
