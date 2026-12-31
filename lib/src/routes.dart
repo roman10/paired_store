@@ -50,6 +50,7 @@ final class LanRoutes {
   LanRoutes({
     required this.wifi,
     required this.rediscover,
+    this.hints,
     this.probe,
     this.relay,
     this.wifiOverRelay,
@@ -63,6 +64,10 @@ final class LanRoutes {
   /// The addresses the host may have, the most likely one first.
   final Future<Iterable<Uri>> Function() wifi;
   final Future<Uri?> Function() rediscover;
+
+  /// More addresses the host once had, on networks this device may never have
+  /// shared with it. Another device answering there means nothing.
+  final Future<Iterable<Uri>> Function()? hints;
 
   /// Tries all addresses at once. The request itself only ever goes to one at
   /// a time. Null skips the check and sends it to each address in turn.
@@ -114,15 +119,19 @@ final class LanRoutes {
         if (selected != null) {
           if (await tryWifi(selected) case (final value,)) return value;
         }
+        final known = {...await wifi()};
+        final hinted = {...?await hints?.call()}..removeAll(known);
         search.untried
-          ..addAll(await wifi())
+          ..addAll(known)
+          ..addAll(hinted)
           ..remove(selected);
         var endpoint = await search.next();
         while (endpoint != null) {
           if (await tryWifi(endpoint) case (final value,)) return value;
           endpoint = await search.next();
         }
-        if (search.rejected.isNotEmpty && wifiOverRelay == null) {
+        if (wifiOverRelay == null &&
+            search.rejected.difference(hinted).isNotEmpty) {
           throw const LanIdentityMismatch();
         }
       }

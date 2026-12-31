@@ -43,6 +43,7 @@ final class LanPairing {
 ///
 /// - `sync-lan-client/<hostId>/<peerId>`: this device's credential.
 /// - `sync.lan.address.<hostId>.<peerId>`: addresses that worked.
+/// - `sync.lan.hints.<hostId>.<peerId>`: addresses the host says it had.
 /// - `sync-lan-unrevoked/<hostId>/<fingerprint>`: the credential of a host
 ///   this device left while it was away, handed in when pairing again.
 /// - What [LanHost] keeps.
@@ -143,6 +144,7 @@ final class LanStores {
       pairing.fingerprint,
       wifiOnly: wifiOnly,
       wifi: () => _knownAddresses(pairing, cache.recent),
+      hints: () => _savedAddresses(_hintsKey(pairing)),
       onWifi: (address) => cache.recent = address,
       wifiOverRelay: (relay, session) async => LanClient.wifiEndpoint(
         relay: relay,
@@ -160,6 +162,7 @@ final class LanStores {
         return answer;
       },
       rememberWifi: (address) => _rememberAddress(name, cache, address),
+      learnAddresses: (addresses) => _learnHints(pairing, cache, addresses),
     );
   }
 
@@ -208,6 +211,26 @@ final class LanStores {
   static String _addressKey(LanPairing pairing) =>
       'sync.lan.address.${pairing.hostId}.${pairing.peerId}';
 
+  static String _hintsKey(LanPairing pairing) =>
+      'sync.lan.hints.${pairing.hostId}.${pairing.peerId}';
+
+  Future<void> _learnHints(
+    LanPairing pairing,
+    _AddressCache cache,
+    List<Uri> addresses,
+  ) => _addressLock.synchronized(() async {
+    // As in [_rememberAddress].
+    if (!identical(_addresses[_addressKey(pairing)], cache)) return;
+    final value = addresses.take(lanMaxHostAddresses).join('\n');
+    final name = _hintsKey(pairing);
+    try {
+      if (value.isEmpty || await _secrets.read(name) == value) return;
+      await _secrets.write(name, value);
+    } on Exception {
+      // The next sync tries again.
+    }
+  });
+
   Future<List<Uri>> _knownAddresses(LanPairing pairing, Uri? recent) async => [
     ?recent,
     ...await _savedAddresses(_addressKey(pairing)),
@@ -254,6 +277,7 @@ final class LanStores {
     String hostId,
     String fingerprint, {
     required Future<Iterable<Uri>> Function() wifi,
+    Future<Iterable<Uri>> Function()? hints,
     bool race = true,
     void Function(Uri)? onWifi,
     Future<Uri?> Function(Uri, LanHttpSession)? wifiOverRelay,
@@ -268,6 +292,7 @@ final class LanStores {
     return LanRoutes(
       wifiProblem: checkWifi ? _clientProblem : null,
       wifi: wifi,
+      hints: hints,
       rediscover: () => discoverEndpoint(hostId),
       probe: race
           ? (endpoint, canceled) =>
@@ -386,6 +411,7 @@ final class LanStores {
           pairing.hostId,
           pairing.fingerprint,
           wifi: () => _knownAddresses(pairing, cached),
+          hints: () => _savedAddresses(_hintsKey(pairing)),
         );
         try {
           await routes.request(
@@ -412,6 +438,7 @@ final class LanStores {
       await _addressLock.synchronized(() async {
         try {
           await _secrets.delete(addressKey);
+          await _secrets.delete(_hintsKey(pairing));
         } on Exception {
           // An unused per-peer cache cannot prevent leaving the host.
         }
@@ -447,8 +474,10 @@ final class LanStores {
   LanHosting? get hosting => _hosting;
 
   /// Serves the host with [hostId], which [create] makes unless it is served
-  /// already, and announces it. Call it again whenever the host is needed:
-  /// it follows a phone onto new networks and retries what failed.
+  /// already, and announces it. Call it again whenever the host is needed, and
+  /// now and then while it is served: it follows a phone onto new networks,
+  /// notes the addresses that paired devices are told of, and retries what
+  /// failed.
   ///
   /// An ID that starts with [phoneLanHostPrefix] is a phone's.
   Future<({H host, int port})> serve<H extends LanHost>(
@@ -470,6 +499,7 @@ final class LanStores {
       if (hostId != active.hostId) throw StateError('Another host is served');
       if (phone) await _moveListeners(active, addresses);
       final port = await active.port;
+      await _noteAddresses(active);
       await _advertise(active, port);
       await _relay?.hostServed(active);
       return (host: active.host as H, port: port);
@@ -480,6 +510,7 @@ final class LanStores {
     try {
       final port = await active.port;
       active.addresses = host.addresses;
+      await _noteAddresses(active);
       await _advertise(active, port);
       await _relay?.hostServed(active);
       return (host: host, port: port);
@@ -489,6 +520,14 @@ final class LanStores {
       rethrow;
     }
   });
+
+  Future<void> _noteAddresses(_Hosting active) async {
+    try {
+      await active.host.noteAddresses(await localAddresses());
+    } on Exception {
+      // Discovery and the pairing code don't depend on it.
+    }
+  }
 
   /// Uses the host with [hostId], served or not: its list of devices needs
   /// no listener.

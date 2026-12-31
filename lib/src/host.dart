@@ -35,8 +35,9 @@ typedef LanInvitationState = ({
 /// same store directly. Only plain relative paths ever reach the store, and
 /// `allows` can narrow them further, for each device on its own.
 ///
-/// Keeps its certificate and its paired devices in [SecretStore] as
-/// `sync.lan.identity.<hostId>` and `sync.lan.peers.<hostId>`.
+/// Keeps its certificate, its paired devices and the addresses it had lately in
+/// [SecretStore] as `sync.lan.identity.<hostId>`, `sync.lan.peers.<hostId>` and
+/// `sync.lan.recent.<hostId>`.
 class LanHost {
   LanHost({
     required FileStore store,
@@ -95,6 +96,10 @@ class LanHost {
 
   String get _identityKey => 'sync.lan.identity.$hostId';
   String get _peersKey => 'sync.lan.peers.$hostId';
+  String get _recentKey => 'sync.lan.recent.$hostId';
+
+  /// The addresses this host had lately, the newest first.
+  List<String>? _recent;
 
   bool _live(HttpServer server) => _servers.contains(server);
 
@@ -290,6 +295,42 @@ class LanHost {
     return [for (final entry in peers.entries) entry.value.view(entry.key)];
   });
 
+  /// Notes the [current] addresses of this device, the preferred one first.
+  /// Paired devices are told of them and of the last few before them, so on a
+  /// network this host was on before, they find it without discovery, which
+  /// some networks block.
+  Future<void> noteAddresses(List<String> current) => _stateLock.synchronized(
+    () async {
+      final usable = current.where(
+        (it) =>
+            !it.startsWith('169.254.') &&
+            isLanEndpoint(Uri(scheme: 'https', host: it)),
+      );
+      final before = await _recentAddresses();
+      if (usable.every(before.take(usable.length).contains)) return;
+      final recent = {...usable, ...before}.take(lanMaxHostAddresses).toList();
+      _recent = recent;
+      try {
+        await _secrets.write(_recentKey, recent.join('\n'));
+      } on Exception {
+        // They still count until the app closes.
+      }
+    },
+  );
+
+  Future<List<String>> _recentAddresses() async {
+    if (_recent case final known?) return known;
+    try {
+      final saved = await _secrets.read(_recentKey);
+      return _recent = [
+        for (final line in (saved ?? '').split('\n'))
+          if (line.isNotEmpty) line,
+      ];
+    } on Exception {
+      return const [];
+    }
+  }
+
   Future<void> revoke(String peerId) => _stateLock.synchronized(() async {
     final peers = _servers.isEmpty ? await _loadPeers() : _peers;
     if (!peers.containsKey(peerId)) return;
@@ -305,8 +346,10 @@ class LanHost {
     await Future.wait([
       _secrets.delete(_identityKey),
       _secrets.delete(_peersKey),
+      _secrets.delete(_recentKey),
     ]);
     _peers = {};
+    _recent = null;
   });
 
   Future<void> _close() async {
@@ -388,6 +431,15 @@ class LanHost {
     traffic?.heard(relayed: relayed);
     if (operation == LanOperation.revoke) {
       await revoke(peerId);
+      return operation.success;
+    }
+    if (operation == LanOperation.addresses) {
+      _writeJson(request.response, {
+        'endpoints': [
+          for (final address in await _recentAddresses())
+            '${Uri(scheme: 'https', host: address, port: server.port)}',
+        ],
+      });
       return operation.success;
     }
     if (operation == LanOperation.completion) {
@@ -483,6 +535,7 @@ class LanHost {
       case LanOperation.pair:
       case LanOperation.wifiEndpoint:
       case LanOperation.completion:
+      case LanOperation.addresses:
       case LanOperation.revoke:
         throw StateError('Not a file operation');
     }

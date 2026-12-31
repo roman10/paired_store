@@ -9,7 +9,7 @@ Pair devices by QR code and share an encrypted connection to one file store over
 - One device hosts a store. Others pair by scanning its QR code.
 - Connections use TLS, and each device checks the host's certificate against the QR code.
 - Every paired device has its own access, which the host can take away.
-- Devices find each other again after their addresses change.
+- Devices find each other again after their addresses change. The host tells them the last few addresses it had, so they also find it where a network blocks discovery, if it was on that network before.
 - A phone can host too, on its Wi-Fi or its own hotspot.
 
 It moves files and nothing else. The app decides when to sync, encrypts what is in the files, and merges changes. The host and anyone with access to it can read the files as the app wrote them.

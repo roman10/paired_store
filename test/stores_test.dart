@@ -107,7 +107,11 @@ void main() {
     await phone.join(code);
     expect(
       mac.secrets.values.keys,
-      unorderedEquals(['sync.lan.identity.mac', 'sync.lan.peers.mac']),
+      unorderedEquals([
+        'sync.lan.identity.mac',
+        'sync.lan.peers.mac',
+        'sync.lan.recent.mac',
+      ]),
     );
     final peer = phone.pairing!.peerId;
     expect(phone.secrets.values.keys, contains('sync-lan-client/mac/$peer'));
@@ -117,6 +121,10 @@ void main() {
     await store.reportCompletion('Phone');
     expect(
       phone.secrets.values['sync.lan.address.mac.$peer'],
+      code.endpoint.toString(),
+    );
+    expect(
+      phone.secrets.values['sync.lan.hints.mac.$peer'],
       code.endpoint.toString(),
     );
   });
@@ -132,6 +140,97 @@ void main() {
     final store = LanStore(phone.stores.connect(phone.pairing!));
     addTearDown(store.close);
     expect(await store.read('a.txt'), [1, 2]);
+  });
+
+  group('where discovery is blocked', () {
+    late LanStore store;
+    late int port;
+
+    setUp(() async {
+      store = await phone.join(code);
+      port = code.endpoint!.port;
+      network.blocksDiscovery = true;
+    });
+
+    /// A pairing whose own address is of no use.
+    LanPairing neverHere() => LanPairing(
+      hostId: phone.pairing!.hostId,
+      peerId: phone.pairing!.peerId,
+      fingerprint: phone.pairing!.fingerprint,
+      endpoint: Uri.parse('https://127.0.0.1:1'),
+    );
+
+    void forgetWhatWorked() => phone.secrets.values.remove(
+      'sync.lan.address.mac.${phone.pairing!.peerId}',
+    );
+
+    test('a host is found where it was before', () async {
+      // The Mac moves on from the library, where it is 127.0.0.1, and tells
+      // the phone about both at home.
+      network.macAddresses = ['10.0.0.1'];
+      await mac.invite('mac', files);
+      await store.reportCompletion('Phone');
+      expect(
+        phone.secrets.values['sync.lan.hints.mac.${phone.pairing!.peerId}'],
+        'https://10.0.0.1:$port\nhttps://127.0.0.1:$port',
+      );
+      forgetWhatWorked();
+      final again = _Device(network, secrets: phone.secrets);
+      addTearDown(again.stores.close);
+      final there = LanStore(again.stores.connect(neverHere(), wifiOnly: true));
+      addTearDown(there.close);
+      expect(await there.read('a.txt'), [1, 2]);
+    });
+
+    test('someone else at an old address is not an alarm', () async {
+      final other = _Device(network);
+      addTearDown(other.stores.close);
+      final theirs = await other.invite('other', _Memory());
+      forgetWhatWorked();
+      phone.secrets.values['sync.lan.hints.mac.${phone.pairing!.peerId}'] =
+          '${theirs.endpoint}';
+      final again = _Device(network, secrets: phone.secrets, relays: false);
+      addTearDown(again.stores.close);
+      final there = LanStore(again.stores.connect(neverHere()));
+      addTearDown(there.close);
+      await expectLater(
+        there.read('a.txt'),
+        throwsA(isA<LanHostUnavailable>()),
+      );
+      // At the address of the pairing it is.
+      final paired = LanStore(
+        again.stores.connect(
+          LanPairing(
+            hostId: 'mac',
+            peerId: phone.pairing!.peerId,
+            fingerprint: phone.pairing!.fingerprint,
+            endpoint: theirs.endpoint,
+          ),
+        ),
+      );
+      addTearDown(paired.close);
+      await expectLater(
+        paired.read('a.txt'),
+        throwsA(isA<LanIdentityMismatch>()),
+      );
+    });
+
+    test('only the last few are kept, also after a restart', () async {
+      for (var i = 1; i <= 9; i++) {
+        network.macAddresses = ['10.0.0.$i', '169.254.1.$i', '8.8.8.$i'];
+        await mac.invite('mac', files);
+      }
+      network.macAddresses = ['10.0.0.5'];
+      await mac.invite('mac', files);
+      await mac.stores.stopHosting();
+      network.macAddresses = [];
+      await mac.invite('mac', files);
+      expect(mac.secrets.values['sync.lan.recent.mac']!.split('\n'), [
+        for (final i in [5, 9, 8, 7, 6, 4]) '10.0.0.$i',
+      ]);
+      await mac.stores.hosting!.host.forget();
+      expect(mac.secrets.values, isEmpty);
+    });
   });
 
   test('another device at the address gets nothing', () async {
@@ -250,13 +349,17 @@ LanPairing _pairing(LanPairingCode code, LanPairingResult paired) => LanPairing(
 final class _Network {
   final advertised = <String, int>{};
   bool phoneHasWifi = true;
+  bool blocksDiscovery = false;
+  List<String> macAddresses = ['127.0.0.1'];
 }
 
 final class _Device {
-  _Device(this.network);
+  _Device(this.network, {_Secrets? secrets, this.relays = true})
+    : secrets = secrets ?? _Secrets();
 
   final _Network network;
-  final secrets = _Secrets();
+  final _Secrets secrets;
+  final bool relays;
   final relay = _Relay();
   final traffic = _Traffic();
   final answered = <String>[];
@@ -269,7 +372,7 @@ final class _Device {
     secrets: secrets,
     discovery: _Discovery(network),
     preferredPort: 0,
-    relay: relay,
+    relay: relays ? relay : null,
     onRelay: relayed.add,
     onAnswered: answered.add,
   );
@@ -319,16 +422,21 @@ final class _Discovery extends LanDiscovery {
 
   @override
   Future<({String host, int port})?> resolve(String hostId) async =>
-      switch (network.advertised[hostId]) {
-        final port? => (host: '127.0.0.1', port: port),
-        _ => null,
-      };
+      network.blocksDiscovery
+      ? null
+      : switch (network.advertised[hostId]) {
+          final port? => (host: '127.0.0.1', port: port),
+          _ => null,
+        };
 
   @override
   Future<LanAccess> access({bool request = false}) async => LanAccess.granted;
 
   @override
   Future<bool?> hasLocalNetwork() async => network.phoneHasWifi;
+
+  @override
+  Future<List<String>> localAddresses() async => network.macAddresses;
 }
 
 final class _Relay implements LanRelay {
